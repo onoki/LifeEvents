@@ -9,7 +9,15 @@ import type { Config } from '../../types';
 
 const MS_PER_DAY = 1000 * 60 * 60 * 24;
 const MS_PER_MONTH = MS_PER_DAY * 30.44;
+const OVERALL_SAVINGS_START = new Date(2023, 1, 6);
 const FOCUSED_SAVINGS_START = new Date('2026-09-14T00:00:00');
+
+const getProgress = (date: Date, start: Date, end: Date | null): number | null => {
+  if (!end || Number.isNaN(end.getTime()) || end <= start) return null;
+  const elapsedTime = date.getTime() - start.getTime();
+  const totalTime = end.getTime() - start.getTime();
+  return Math.min(100, Math.max(0, (elapsedTime / totalTime) * 100));
+};
 
 const formatDate = (date: Date): string => {
   const year = date.getFullYear();
@@ -49,17 +57,19 @@ export function FocusedSavingsCard({ config }: FocusedSavingsCardProps): React.J
   const hasTargetDate = Boolean(targetDate && !Number.isNaN(targetDate.getTime()));
   const focusedSavingsStart = FOCUSED_SAVINGS_START;
   const isBeforeStart = currentTime.getTime() < focusedSavingsStart.getTime();
-  const progress = React.useMemo(() => {
-    if (!hasTargetDate) return 0;
-    const startTime = focusedSavingsStart.getTime();
-    const endTime = targetDate!.getTime();
-    if (currentTime.getTime() <= startTime) return 0;
-    if (currentTime.getTime() >= endTime) return 100;
-    const totalTime = endTime - startTime;
-    if (totalTime <= 0) return currentTime.getTime() >= endTime ? 100 : 0;
-    const elapsedTime = currentTime.getTime() - startTime;
-    return Math.min(100, Math.max(0, (elapsedTime / totalTime) * 100));
-  }, [currentTime, focusedSavingsStart, hasTargetDate, targetDate]);
+  const overallProgress = getProgress(currentTime, OVERALL_SAVINGS_START, targetDate);
+  const focusedProgress = getProgress(currentTime, focusedSavingsStart, targetDate);
+  const phaseStart = focusedProgress === null
+    ? null
+    : getProgress(focusedSavingsStart, OVERALL_SAVINGS_START, targetDate);
+  const fillWidth = overallProgress ?? 0;
+  const overallShareOfFill = fillWidth > 0 && phaseStart !== null
+    ? Math.min(100, phaseStart / fillWidth * 100)
+    : 100;
+  const progressLabel = (progress: number | null): string => {
+    if (isPrivacyMode) return PRIVACY_RATE_MASK;
+    return progress === null ? '—' : formatPercentage(progress, 2);
+  };
   const timeRemaining = React.useMemo(() => {
     if (!hasTargetDate || !targetDate) return 'Not set';
     if (isBeforeStart) {
@@ -71,13 +81,13 @@ export function FocusedSavingsCard({ config }: FocusedSavingsCardProps): React.J
   const workdaysRemaining = hasTargetDate && targetDate
     ? (isBeforeStart ? -countWorkdays(currentTime, focusedSavingsStart) : countWorkdays(currentTime, targetDate))
     : 0;
-  const startLabel = formatDate(focusedSavingsStart);
+  const dateLabel = (date: Date): string => isPrivacyMode ? PRIVACY_DATE_MASK : formatDate(date);
   const endLabel = hasTargetDate && plannedUntil ? plannedUntil.split('T')[0] : 'Not set';
 
   return (
     <Card className="border-gray-600">
       <CardContent className="pt-5 pb-5 px-2 sm:px-5 flex flex-col h-full">
-        <div className="flex justify-between items-center flex-grow">
+        <div className="flex flex-wrap justify-between items-center gap-2 flex-grow">
           <div className="flex items-center gap-3">
             <div className="w-7 h-7 text-gray-600 flex items-center justify-center">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -98,26 +108,40 @@ export function FocusedSavingsCard({ config }: FocusedSavingsCardProps): React.J
               </div>
             </div>
           </div>
-          <div className="text-base font-semibold text-gray-600">
-            {isPrivacyMode ? PRIVACY_RATE_MASK : formatPercentage(progress, 2)}
+          <div className="ml-auto text-right text-xs font-semibold tabular-nums sm:text-sm">
+            <div className="text-sky-300">Overall {progressLabel(overallProgress)}</div>
+            <div className="text-emerald-300">Focused {progressLabel(focusedProgress)}</div>
           </div>
         </div>
         <div className="mt-auto pt-2">
           <div
             data-testid="focused-savings-progress-track"
-            className="w-full bg-gray-600 rounded-lg h-7 overflow-hidden"
+            className="relative w-full bg-gray-600 rounded-lg h-7 overflow-hidden"
+            aria-hidden="true"
           >
-            <div
-              data-testid="focused-savings-progress-fill"
-              className="bg-white h-full transition-all duration-300"
-              style={{
-                width: `${progress}%`,
-                borderRadius: 'inherit',
-              }}
-            />
+            {!isPrivacyMode && (
+              <>
+                <div
+                  data-testid="focused-savings-progress-fill"
+                  className="flex h-full overflow-hidden"
+                  style={{ width: `${fillWidth}%`, borderRadius: 'inherit' }}
+                >
+                  <div className="h-full shrink-0 bg-sky-300" style={{ width: `${overallShareOfFill}%` }} />
+                  <div className="h-full flex-1 bg-emerald-300" />
+                </div>
+                {phaseStart !== null && (
+                  <div
+                    data-testid="focused-savings-phase-marker"
+                    className="pointer-events-none absolute inset-y-0 w-px bg-background"
+                    style={{ left: `${phaseStart}%` }}
+                  />
+                )}
+              </>
+            )}
           </div>
-          <div className="flex justify-between text-xs text-muted-foreground mt-2 mb-1">
-            <span>{isPrivacyMode ? PRIVACY_DATE_MASK : startLabel}</span>
+          <div className="flex flex-wrap justify-between gap-x-2 gap-y-1 text-xs text-muted-foreground mt-2 mb-1">
+            <span className="text-sky-300">{dateLabel(OVERALL_SAVINGS_START)}</span>
+            <span className="text-emerald-300">{dateLabel(focusedSavingsStart)}</span>
             <span>{isPrivacyMode ? PRIVACY_DATE_MASK : endLabel}</span>
           </div>
         </div>

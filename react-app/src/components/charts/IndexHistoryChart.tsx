@@ -20,6 +20,7 @@ interface IndexFieldConfig {
   displayName: string;
   color: string;
   sourceUrl: string;
+  chartUrl: string;
   valueKey: string;
   trendKey: string;
   upperKey: string;
@@ -284,6 +285,7 @@ export function IndexHistoryChart({
         displayName: series.displayName,
         color: series.color,
         sourceUrl: series.sourceUrl,
+        chartUrl: series.chartUrl,
         valueKey: `${prefix}_value`,
         trendKey: `${prefix}_trend`,
         upperKey: `${prefix}_upper`,
@@ -887,9 +889,17 @@ export function IndexHistoryChart({
               : 'N/A';
             return (
               <div key={`metrics-${config.symbol}`} className="rounded border border-border/50 px-3 py-2">
-                <div className="font-semibold" style={{ color: config.color }}>
-                  {config.shortLabel}
-                </div>
+                <h4 className="font-semibold">
+                  <a
+                    href={config.chartUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="rounded-sm underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+                    style={{ color: config.color }}
+                  >
+                    {config.shortLabel}<span className="sr-only"> chart (opens in a new tab)</span>
+                  </a>
+                </h4>
                 <div>
                   Trend:{' '}
                   <span className="font-semibold text-foreground">

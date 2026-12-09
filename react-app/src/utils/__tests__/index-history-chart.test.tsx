@@ -73,6 +73,37 @@ describe('IndexHistoryChart series labels', () => {
     expect(screen.getByText('EUNL ETF. Solid: index value; dashed: fitted historical trend; dotted: ±1σ historical trend band.')).toBeInTheDocument();
     expect(screen.getByText(/The band describes past variation around the fitted trend/)).toBeInTheDocument();
   });
+
+  it.each(['/', '/?privacy=true'])('links each metrics title to its public chart at %s', (url) => {
+    window.history.replaceState({}, '', url);
+    try {
+      render(
+        <IndexHistoryChart
+          title="Index history"
+          indexDataBySymbol={{ 'EUNL.DE': eunlPoints, MSNA: eunlPoints, MSDE: eunlPoints, MSDA: eunlPoints }}
+          indexTrendStatsBySymbol={{}}
+          loading={false}
+          stocksData={[]}
+          config={{}}
+          viewMode="full"
+        />
+      );
+
+      const expectedLinks = {
+        EUNL: 'https://finance.yahoo.com/quote/EUNL.DE/',
+        MSNA: 'https://www.tradingview.com/symbols/MSTAR-MSNASSNU/',
+        MSDE: 'https://www.tradingview.com/symbols/MSTAR-MSDESENE/',
+        MSDA: 'https://www.tradingview.com/symbols/MSTAR-MDAPKSNU/',
+      };
+      for (const [label, href] of Object.entries(expectedLinks)) {
+        const link = screen.getByRole('link', { name: `${label} chart (opens in a new tab)` });
+        expect(link).toHaveAttribute('href', href);
+        expect(link).toHaveAttribute('target', '_blank');
+      }
+    } finally {
+      window.history.replaceState({}, '', '/');
+    }
+  });
 });
 
 describe('IndexHistoryChart sigma status', () => {
