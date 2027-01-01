@@ -6,7 +6,6 @@ import handler from '../api/index-history.js';
 import {
   ALLOWED_SYMBOLS,
   DEFAULT_ALLOWED_ORIGINS,
-  extractMorningstarToken,
   fetchWithTimeout,
   getAllowedOrigins,
   handleIndexHistoryRequest,
@@ -50,12 +49,15 @@ const createMockUpstreams = ({
     calls.push({ url, headers, signal: init.signal });
 
     if (url.hostname === 'indexes.morningstar.com') {
+      assert.equal(url.pathname, '/api/sal/credentials');
+      assert.equal(headers.get('Accept'), 'application/json');
+      assert.equal(headers.has('Authorization'), false);
       authCallCount += 1;
       if (failMorningstarAuth) {
         return new Response('unavailable', { status: 503 });
       }
       const token = authCallCount === 1 ? TOKEN_ONE : TOKEN_TWO;
-      return new Response(`<script>{"tokenMaaS":"${token}"}</script>`);
+      return Response.json({ accessToken: token, expiresIn: 3599 });
     }
 
     if (url.hostname === 'query1.finance.yahoo.com') {
@@ -379,6 +381,9 @@ test('refreshes an expired Morningstar token once and retries the affected reque
   assert.equal(response.status, 200);
   assert.deepEqual(body.errors, []);
   assert.equal(upstreams.getAuthCallCount(), 2);
+  const credentialsCalls = upstreams.calls.filter(({ url }) => url.hostname === 'indexes.morningstar.com');
+  assert.equal(credentialsCalls[0].url.search, '');
+  assert.equal(credentialsCalls[1].url.searchParams.get('_ts'), String(TEST_NOW.getTime()));
   const dataCalls = upstreams.calls.filter(({ url }) => url.hostname === 'www.us-api.morningstar.com');
   assert.equal(dataCalls.length, 2);
   assert.equal(dataCalls[0].headers.get('Authorization'), `Bearer ${TOKEN_ONE}`);
@@ -459,10 +464,15 @@ test('rejects upstream point arrays above the configured bound', async () => {
   assert.deepEqual(body.series, []);
 });
 
-test('extracts Morningstar tokens from escaped and HTML-encoded payloads', () => {
-  assert.equal(extractMorningstarToken(`\\"accessToken\\":\\"${TOKEN_ONE}\\"`), TOKEN_ONE);
-  assert.equal(extractMorningstarToken(`&quot;tokenMaaS&quot;:&quot;${TOKEN_TWO}&quot;`), TOKEN_TWO);
-  assert.equal(extractMorningstarToken('<html>no token</html>'), null);
+test('rejects invalid Morningstar credentials without requesting chart data', async () => {
+  const hosts = [];
+  const fetchImpl = async (input) => {
+    hosts.push(new URL(input).hostname);
+    return Response.json({ accessToken: 'invalid token' });
+  };
+  const response = await withoutConsoleErrors(() => requestProxy('?symbol=MSNA', { fetchImpl }));
+  assert.equal(response.status, 502);
+  assert.deepEqual(hosts, ['indexes.morningstar.com']);
 });
 
 test('follows only bounded same-host HTTPS redirects', async () => {

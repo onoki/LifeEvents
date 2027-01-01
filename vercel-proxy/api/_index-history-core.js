@@ -39,7 +39,7 @@ const SERIES_DEFINITIONS = Object.freeze([
 const YAHOO_FINANCE_BASE = 'https://query1.finance.yahoo.com/v8/finance/chart';
 const YAHOO_PERIOD_START = 1253862000;
 const YAHOO_PERIOD_END = 2546985600;
-const MORNINGSTAR_AUTH_PAGE_URL = 'https://indexes.morningstar.com/indexes/details/morningstar-developed-europe-screened-select-150-eur-FS0000JKWD?currency=EUR&tab=overview&variant=NR';
+const MORNINGSTAR_CREDENTIALS_URL = 'https://indexes.morningstar.com/api/sal/credentials';
 const MORNINGSTAR_TIMESERIES_BASE = 'https://www.us-api.morningstar.com/QS-markets/chartservice/v2/timeseries';
 const MORNINGSTAR_START_DATE = '1900-01-01';
 const MORNINGSTAR_TRACK_MARKET_DATA = '3.6.3';
@@ -485,74 +485,26 @@ const fetchYahooPoints = async (definition, runtime) => {
   return monthlyResult.points;
 };
 
-const isLikelyJwt = (token) => (
-  token.length > 80
-  && /^[A-Za-z0-9+/_=-]+\.[A-Za-z0-9+/_=-]+\.[A-Za-z0-9+/_=-]+$/.test(token)
-);
-
-const collectTokenMatches = (input, pattern) => {
-  const matches = [];
-  const flags = pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`;
-  const regex = new RegExp(pattern.source, flags);
-  let match = null;
-  while ((match = regex.exec(input)) !== null) {
-    const candidate = match[1]?.trim();
-    if (
-      candidate
-      && candidate.length > 20
-      && candidate.length <= MAX_MORNINGSTAR_TOKEN_LENGTH
-    ) {
-      matches.push(candidate);
-    }
+const fetchMorningstarToken = async (runtime, refresh = false) => {
+  const authUrl = new URL(MORNINGSTAR_CREDENTIALS_URL);
+  if (refresh) {
+    // Morningstar caches credentials. A retry needs a fresh response after a 401.
+    authUrl.searchParams.set('_ts', String(runtime.now.getTime()));
   }
-  return matches;
-};
-
-export const extractMorningstarToken = (html) => {
-  if (typeof html !== 'string' || !html) {
-    return null;
-  }
-
-  const normalizedInputs = [
-    html,
-    html.replace(/&quot;/gi, '"').replace(/&#x2F;/gi, '/'),
-    html.replace(/\\"/g, '"'),
-    html.replace(/\\u002F/gi, '/').replace(/\\"/g, '"'),
-  ];
-  const tokenMaaSCandidates = [];
-  const accessTokenCandidates = [];
-
-  for (const input of normalizedInputs) {
-    tokenMaaSCandidates.push(
-      ...collectTokenMatches(input, /["']?tokenMaaS["']?\s*[:=]\s*["']([^"']+)["']/i)
-    );
-    accessTokenCandidates.push(
-      ...collectTokenMatches(input, /["']?accessToken["']?\s*[:=]\s*["']([^"']+)["']/i)
-    );
-  }
-
-  const uniqueCandidates = Array.from(new Set([
-    ...tokenMaaSCandidates,
-    ...accessTokenCandidates,
-  ]));
-  return uniqueCandidates.find(isLikelyJwt)
-    ?? uniqueCandidates.sort((left, right) => right.length - left.length)[0]
-    ?? null;
-};
-
-const fetchMorningstarToken = async (runtime) => {
-  const authUrl = new URL(MORNINGSTAR_AUTH_PAGE_URL);
-  authUrl.searchParams.set('_ts', String(runtime.now.getTime()));
-  const html = await fetchUpstreamText(authUrl.toString(), 'Morningstar auth', runtime, {
+  const credentials = await fetchUpstreamJson(authUrl.toString(), 'Morningstar auth', runtime, {
     headers: {
-      Accept: 'text/html,application/xhtml+xml',
+      Accept: 'application/json',
       Origin: 'https://indexes.morningstar.com',
       Referer: 'https://indexes.morningstar.com/',
       'User-Agent': 'LifeEvents-Index-Proxy/1.0',
     },
   });
-  const token = extractMorningstarToken(html);
-  if (!token) {
+  const token = credentials?.accessToken;
+  if (
+    typeof token !== 'string'
+    || token.length > MAX_MORNINGSTAR_TOKEN_LENGTH
+    || !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token)
+  ) {
     throw new Error('Morningstar auth token was unavailable');
   }
   return token;
@@ -660,7 +612,7 @@ const fetchMorningstarBatch = async (definitions, runtime) => {
 
   if (unauthorizedIndexes.length > 0) {
     try {
-      token = await fetchMorningstarToken(runtime);
+      token = await fetchMorningstarToken(runtime, true);
       const retries = await Promise.allSettled(
         unauthorizedIndexes.map((index) => fetchMorningstarPoints(definitions[index], token, runtime))
       );
