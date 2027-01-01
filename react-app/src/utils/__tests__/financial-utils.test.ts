@@ -5,11 +5,56 @@ import {
   calculateTargetWithFixedContribution,
   calculateExponentialTrend,
   getAnnualGrowthRateForDate,
+  calculateRawSavingsTargets,
+  calculateRequiredMonthlyContributionForDatesRaw,
 } from '../financial-utils';
 import { parseLocalCalendarDate } from '../date-utils';
 import type { Event } from '../../types';
 
 describe('financial-utils', () => {
+  describe('calculateRawSavingsTargets', () => {
+    it('uses the remaining monthly rates across the cutoff and clamps the target minimum at zero', () => {
+      const config = {
+        investment_goal: '1200',
+        annual_growth_rate_near_term: '0.12',
+        annual_growth_rate_long_term: '0.06',
+        planned_monthly_contributions_until: '2026-03-01',
+      };
+      const goalDate = new Date(2026, 4, 1);
+      const data = calculateTargetWithFixedContribution([
+        { investment_date: new Date(2026, 0, 1), stocks_in_eur: '1000' },
+        { investment_date: new Date(2026, 1, 1), stocks_in_eur: '1168' },
+        { investment_date: goalDate },
+      ], config);
+      const latestMinimum = data[1].minRequiredContribution!;
+      expect(latestMinimum).toBeGreaterThan(0);
+      expect(latestMinimum).toBeLessThan(10);
+
+      const [current, next] = calculateRawSavingsTargets(data, config, 10);
+      expect(current.shortfall).toBe(0);
+      expect(current.monthlyMinimum).toBeCloseTo(data[0].minRequiredContribution! - 10);
+      expect(calculateRequiredMonthlyContributionForDatesRaw(current.balance, 1200, config, current.date, goalDate))
+        .toBeCloseTo(current.monthlyMinimum, 8);
+      expect(next.date).toEqual(new Date(2026, 2, 1));
+      expect(next.monthlyMinimum).toBe(0);
+      expect(next.balance).toBeCloseTo(1200 / 1.005 ** 2, 8);
+      expect(next.shortfall).toBeNull();
+    });
+
+    it('shows only a next-month target when there is no record in the preceding month', () => {
+      const config = { investment_goal: '2000' };
+      const data = calculateTargetWithFixedContribution([
+        { investment_date: new Date(2026, 0, 1), stocks_in_eur: '1000' },
+        { investment_date: new Date(2026, 2, 1), stocks_in_eur: '1100' },
+        { investment_date: new Date(2026, 5, 1) },
+      ], config);
+
+      expect(calculateRawSavingsTargets(data, config, 10)).toEqual([
+        expect.objectContaining({ date: new Date(2026, 3, 1), shortfall: null }),
+      ]);
+    });
+  });
+
   describe('calendar-month cutoff', () => {
     it('keeps a first-of-month cutoff in that month in every local timezone', () => {
       const config = {

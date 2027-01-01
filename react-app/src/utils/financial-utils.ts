@@ -89,6 +89,53 @@ export function calculateRequiredMonthlyContributionForDates(
   ));
 }
 
+export function calculateRawSavingsTargets(
+  data: ChartDataPoint[],
+  config: Config,
+  monthlyReduction: number
+) {
+  const recorded = data.filter((point): point is ChartDataPoint & { stocks_in_eur: number } => (
+    typeof point.stocks_in_eur === 'number'
+    && Number.isFinite(point.stocks_in_eur)
+    && point.stocks_in_eur > 0
+  ));
+  const latest = recorded[recorded.length - 1];
+  const goalDate = data[data.length - 1]?.investment_date;
+  const goal = parseNumeric(config.investment_goal || APP_CONFIG.DEFAULTS.INVESTMENT_GOAL);
+  if (!latest || !goalDate || !Number.isFinite(goal) || goal <= 0) return [];
+
+  const targetForMonth = (date: Date, previousMinimum: number | undefined) => {
+    if (previousMinimum === undefined || !Number.isFinite(previousMinimum) || previousMinimum <= 0) {
+      return null;
+    }
+
+    const rates = getMonthlyRatesBetween(date, goalDate, config);
+    if (rates.length === 0) return null;
+
+    const monthlyMinimum = Math.max(0, previousMinimum - monthlyReduction);
+    const { growthFactor, contributionFactor } = calculateGrowthAndContributionFactors(rates);
+    const balance = (goal - monthlyMinimum * contributionFactor) / growthFactor;
+    if (!Number.isFinite(balance)) return null;
+    return { date, monthlyMinimum, balance: Math.max(0, balance) };
+  };
+
+  const latestDate = latest.investment_date;
+  const previous = [...recorded].reverse().find((point) => (
+    monthsBetween(point.investment_date, latestDate) === 1
+  ));
+  const currentTarget = targetForMonth(latestDate, previous?.minRequiredContribution);
+  const nextMonth = new Date(latestDate.getFullYear(), latestDate.getMonth() + 1, 1);
+  const nextTarget = targetForMonth(nextMonth, latest.minRequiredContribution);
+
+  return [
+    currentTarget && {
+      ...currentTarget,
+      shortfall: Math.max(0, currentTarget.balance - latest.stocks_in_eur),
+    },
+    nextTarget && { ...nextTarget, shortfall: null },
+  ].filter((target) => target !== null);
+}
+
 export function calculateGrowthFactorForDates(config: Config, start: Date, end: Date): number {
   const millisecondsPerDay = 1000 * 60 * 60 * 24;
   if (end.getTime() === start.getTime()) return 1;

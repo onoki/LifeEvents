@@ -1,7 +1,8 @@
 import { render, screen, within } from '@testing-library/react';
 import { MinRequiredContributionsChart } from '../../components/charts/MinRequiredContributionsChart';
 import type { ChartDataPoint, Config } from '../../types';
-import { PRIVACY_VALUE_MASK } from '../privacy-utils';
+import { calculateTargetWithFixedContribution } from '../financial-utils';
+import { PRIVACY_DATE_MASK, PRIVACY_VALUE_MASK } from '../privacy-utils';
 
 const config: Config = {
   investment_goal: '500000',
@@ -122,5 +123,60 @@ describe('MinRequiredContributionsChart latest contribution summary', () => {
     );
 
     expect(screen.queryByTestId('latest-contribution-summary')).not.toBeInTheDocument();
+  });
+});
+
+describe('MinRequiredContributionsChart raw savings targets', () => {
+  const targetConfig: Config = {
+    investment_goal: '1300',
+    annual_growth_rate_near_term: '0',
+    annual_growth_rate_long_term: '0',
+  };
+  const events = [
+    { investment_date: new Date(2026, 0, 1), stocks_in_eur: '1000', eunl_rate_to_trend: '0.9' },
+    { investment_date: new Date(2026, 1, 1), stocks_in_eur: '1100', eunl_rate_to_trend: '0.8' },
+    { investment_date: new Date(2026, 2, 1) },
+    { investment_date: new Date(2026, 3, 1) },
+  ];
+
+  afterEach(() => {
+    window.history.replaceState({}, '', '/');
+  });
+
+  it('uses the full series and raw balances for this month’s shortfall and next month’s target', () => {
+    const fullData = calculateTargetWithFixedContribution(events, targetConfig);
+    const { rerender } = render(
+      <MinRequiredContributionsChart title="Contributions" data={fullData.slice(2)} fullData={fullData} config={targetConfig} />
+    );
+
+    const targets = screen.getByRole('region', { name: 'Raw savings targets' });
+    expect(targets).toHaveTextContent('Latest recorded month · February 2026');
+    expect(targets).toHaveTextContent('1 120 € for a 90 €/month minimum');
+    expect(targets).toHaveTextContent('Additional savings needed 20 €');
+    expect(targets).toHaveTextContent('Next month · March 2026');
+    expect(targets).toHaveTextContent('1 210 € for a 90 €/month minimum');
+
+    const updatedData = calculateTargetWithFixedContribution(
+      events.map((event, index) => index === 2 ? { ...event, stocks_in_eur: '1210' } : event),
+      targetConfig
+    );
+    rerender(<MinRequiredContributionsChart title="Contributions" data={updatedData} config={targetConfig} />);
+    expect(targets).toHaveTextContent('Latest recorded month · March 2026');
+    expect(targets).toHaveTextContent('1 210 € for a 90 €/month minimum');
+    expect(targets).toHaveTextContent('Target met');
+    expect(targets).not.toHaveTextContent('Next month');
+  });
+
+  it('masks dates, balances, monthly minimums, and shortfalls in privacy mode', () => {
+    window.history.replaceState({}, '', '/?privacy=true');
+    const data = calculateTargetWithFixedContribution(events, targetConfig);
+    render(<MinRequiredContributionsChart title="Contributions" data={data} config={targetConfig} />);
+
+    const targets = screen.getByRole('region', { name: 'Raw savings targets' });
+    expect(targets).toHaveTextContent(`Latest recorded month · ${PRIVACY_DATE_MASK}`);
+    expect(targets).toHaveTextContent(`Next month · ${PRIVACY_DATE_MASK}`);
+    expect(targets).toHaveTextContent(`${PRIVACY_VALUE_MASK} € for a ${PRIVACY_VALUE_MASK} €/month minimum`);
+    expect(targets).toHaveTextContent(`Additional savings needed ${PRIVACY_VALUE_MASK} €`);
+    expect(targets).not.toHaveTextContent(/2026|1 120|1 210|90|20 €/);
   });
 });
