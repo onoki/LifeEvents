@@ -5,15 +5,15 @@ import {
   calculateTargetWithFixedContribution,
   calculateExponentialTrend,
   getAnnualGrowthRateForDate,
-  calculateRawSavingsTargets,
+  calculateSavingsTargetSummary,
   calculateRequiredMonthlyContributionForDatesRaw,
 } from '../financial-utils';
 import { parseLocalCalendarDate } from '../date-utils';
 import type { Event } from '../../types';
 
 describe('financial-utils', () => {
-  describe('calculateRawSavingsTargets', () => {
-    it('uses the remaining monthly rates across the cutoff and clamps the target minimum at zero', () => {
+  describe('calculateSavingsTargetSummary', () => {
+    it('keeps the recorded adjusted minimum steady using the latest multiplier and the configured growth rates', () => {
       const config = {
         investment_goal: '1200',
         annual_growth_rate_near_term: '0.12',
@@ -23,35 +23,35 @@ describe('financial-utils', () => {
       const goalDate = new Date(2026, 4, 1);
       const data = calculateTargetWithFixedContribution([
         { investment_date: new Date(2026, 0, 1), stocks_in_eur: '1000' },
-        { investment_date: new Date(2026, 1, 1), stocks_in_eur: '1168' },
+        { investment_date: new Date(2026, 1, 4), stocks_in_eur: '1100', eunl_rate_to_trend: '0.9' },
         { investment_date: goalDate },
       ], config);
-      const latestMinimum = data[1].minRequiredContribution!;
-      expect(latestMinimum).toBeGreaterThan(0);
-      expect(latestMinimum).toBeLessThan(10);
-
-      const [current, next] = calculateRawSavingsTargets(data, config, 10);
-      expect(current.shortfall).toBe(0);
-      expect(current.monthlyMinimum).toBeCloseTo(data[0].minRequiredContribution! - 10);
-      expect(calculateRequiredMonthlyContributionForDatesRaw(current.balance, 1200, config, current.date, goalDate))
-        .toBeCloseTo(current.monthlyMinimum, 8);
+      const summary = calculateSavingsTargetSummary(data, config, 0.8)!;
+      const next = summary.nextTarget!;
+      expect(summary.recorded).toEqual({ date: new Date(2026, 1, 4), balance: 1100 });
       expect(next.date).toEqual(new Date(2026, 2, 1));
-      expect(next.monthlyMinimum).toBe(0);
-      expect(next.balance).toBeCloseTo(1200 / 1.005 ** 2, 8);
-      expect(next.shortfall).toBeNull();
+      expect(next.multiplier).toBe(0.8);
+      expect(next.balance).toBeCloseTo((990 * 1.01 + data[1].minRequiredContributionAdjustedForEUNLTrend!) / 0.8);
+      expect(calculateRequiredMonthlyContributionForDatesRaw(next.balance * 0.8, 1200, config, next.date, goalDate))
+        .toBeCloseTo(data[1].minRequiredContributionAdjustedForEUNLTrend!, 8);
+
+      const fallback = calculateSavingsTargetSummary(data, config, 0)!.nextTarget!;
+      expect(fallback.multiplier).toBe(1);
+      expect(fallback.hasEunlMultiplier).toBe(false);
+      expect(fallback.balance).toBeCloseTo(next.balance * 0.8);
     });
 
-    it('shows only a next-month target when there is no record in the preceding month', () => {
+    it('keeps the recorded balance visible when the next month is already the goal month', () => {
       const config = { investment_goal: '2000' };
       const data = calculateTargetWithFixedContribution([
-        { investment_date: new Date(2026, 0, 1), stocks_in_eur: '1000' },
-        { investment_date: new Date(2026, 2, 1), stocks_in_eur: '1100' },
-        { investment_date: new Date(2026, 5, 1) },
+        { investment_date: new Date(2026, 4, 1), stocks_in_eur: '1100' },
+        { investment_date: new Date(2026, 5, 6) },
       ], config);
 
-      expect(calculateRawSavingsTargets(data, config, 10)).toEqual([
-        expect.objectContaining({ date: new Date(2026, 3, 1), shortfall: null }),
-      ]);
+      expect(calculateSavingsTargetSummary(data, config)).toEqual({
+        recorded: { date: new Date(2026, 4, 1), balance: 1100 },
+        nextTarget: null,
+      });
     });
   });
 

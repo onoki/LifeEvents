@@ -31,7 +31,9 @@ jest.mock('../financial-utils', () => ({
 jest.mock('../../components/charts/ViewModeToggle', () => ({ ViewModeToggle: () => null }));
 jest.mock('../../components/charts/StockChart', () => ({ StockChart: () => null }));
 jest.mock('../../components/charts/MinRequiredContributionsChart', () => ({
-  MinRequiredContributionsChart: () => null,
+  MinRequiredContributionsChart: ({ latestEunlMultiplier }: { latestEunlMultiplier?: number }) => (
+    <div data-testid="wired-contributions" data-eunl-multiplier={latestEunlMultiplier} />
+  ),
 }));
 jest.mock('../../components/charts/IndexHistoryChart', () => ({ IndexHistoryChart: () => null }));
 jest.mock('../../components/charts/ConditionsTable', () => ({ ConditionsTable: () => null }));
@@ -96,7 +98,15 @@ describe('StockCharts retirement coverage wiring', () => {
         afterGoalMonthlyCosts={[
           { category: 'Living', monthlySum: 120, skipInflation: false },
         ]}
-        indexDataBySymbol={{}}
+        indexDataBySymbol={{
+          'EUNL.DE': [
+            { date: new Date(2026, 0, 3), dateFormatted: 'Jan 26', value: 100, trend: 95, multiplier: 0.95 },
+            { date: new Date(2025, 11, 31), dateFormatted: 'Dec 25', value: 100, trend: 90, multiplier: 0.9 },
+          ],
+          MSNA: [
+            { date: new Date(2026, 0, 5), dateFormatted: 'Jan 26', value: 100, trend: 97, multiplier: 0.97 },
+          ],
+        }}
         indexTrendStatsBySymbol={{}}
         onFetchIndexData={async () => undefined}
         loading={false}
@@ -106,6 +116,7 @@ describe('StockCharts retirement coverage wiring', () => {
     );
 
     const coverage = screen.getByTestId('wired-retirement-coverage');
+    expect(screen.getByTestId('wired-contributions')).toHaveAttribute('data-eunl-multiplier', '0.95');
     const projectedBalance = 100_000 * Math.pow(1.02, 12) * Math.pow(1.01, 12);
 
     expect(calculateCurrentStockEstimate).toHaveBeenCalled();

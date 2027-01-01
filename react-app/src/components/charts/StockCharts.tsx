@@ -9,6 +9,7 @@ import { useFinancialCalculations } from '../../hooks/use-financial-calculations
 import { useKPICalculations } from '../../hooks/use-kpi-calculations';
 import { APP_CONFIG } from '../../config/app-config';
 import { calculateCurrentStockEstimate } from '../../utils/financial-utils';
+import { getLatestTrendPoint } from '../../utils/index-fetch-utils';
 import { calculateRetirementCoverage } from '../../utils/retirement-coverage-utils';
 import { parseNumeric } from '../../utils/number-utils';
 import { parseLocalCalendarDate } from '../../utils/date-utils';
@@ -67,6 +68,11 @@ export function StockCharts({
     averageIndexTrendStats?.annualGrowthRate
   );
   const { currentTime } = useKPICalculations();
+  const eunlData = indexDataBySymbol[APP_CONFIG.API.EUNL_SYMBOL];
+  const latestEunlMultiplier = React.useMemo(
+    () => getLatestTrendPoint(eunlData ?? [])?.multiplier,
+    [eunlData]
+  );
 
   const retirementCoverage = React.useMemo(() => {
     const goalDate = data.reduce<Date | null>((latest, item) => {
@@ -192,6 +198,7 @@ export function StockCharts({
           data={filteredChartData}
           fullData={fullChartData}
           config={config}
+          latestEunlMultiplier={latestEunlMultiplier}
         />
         
         <IndexHistoryChart

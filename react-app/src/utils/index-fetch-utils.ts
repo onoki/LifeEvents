@@ -2,6 +2,26 @@ import {
   isIndexApiResponse,
   type IndexApiResponse,
 } from './index-api-utils';
+import type { IndexDataPoint } from '../types';
+
+export const getLatestTrendPoint = (points: IndexDataPoint[]): IndexDataPoint | null => {
+  return points.reduce<IndexDataPoint | null>((latest, point) => {
+    const pointDate = new Date(point.date);
+    if (
+      Number.isNaN(pointDate.getTime())
+      || typeof point.value !== 'number'
+      || !Number.isFinite(point.value)
+      || point.value <= 0
+      || typeof point.trend !== 'number'
+      || !Number.isFinite(point.trend)
+      || point.trend <= 0
+    ) {
+      return latest;
+    }
+
+    return !latest || pointDate.getTime() > new Date(latest.date).getTime() ? point : latest;
+  }, null);
+};
 
 export type IndexFetchPolicy = 'manual' | 'automatic';
 

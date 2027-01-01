@@ -126,7 +126,7 @@ describe('MinRequiredContributionsChart latest contribution summary', () => {
   });
 });
 
-describe('MinRequiredContributionsChart raw savings targets', () => {
+describe('MinRequiredContributionsChart portfolio balance and target', () => {
   const targetConfig: Config = {
     investment_goal: '1300',
     annual_growth_rate_near_term: '0',
@@ -143,40 +143,39 @@ describe('MinRequiredContributionsChart raw savings targets', () => {
     window.history.replaceState({}, '', '/');
   });
 
-  it('uses the full series and raw balances for this month’s shortfall and next month’s target', () => {
+  it('shows the latest actual balance and uses the fetched multiplier for the next target outside the chart range', () => {
     const fullData = calculateTargetWithFixedContribution(events, targetConfig);
     const { rerender } = render(
-      <MinRequiredContributionsChart title="Contributions" data={fullData.slice(2)} fullData={fullData} config={targetConfig} />
+      <MinRequiredContributionsChart
+        title="Contributions"
+        data={fullData.slice(2)}
+        fullData={fullData}
+        config={targetConfig}
+        latestEunlMultiplier={0.9}
+      />
     );
 
-    const targets = screen.getByRole('region', { name: 'Raw savings targets' });
-    expect(targets).toHaveTextContent('Latest recorded month · February 2026');
-    expect(targets).toHaveTextContent('1 120 € for a 90 €/month minimum');
-    expect(targets).toHaveTextContent('Additional savings needed 20 €');
-    expect(targets).toHaveTextContent('Next month · March 2026');
-    expect(targets).toHaveTextContent('1 210 € for a 90 €/month minimum');
+    const targets = screen.getByRole('region', { name: 'Portfolio balance and next month’s target' });
+    expect(targets).toHaveTextContent('Recorded portfolio · 1 Feb 2026');
+    expect(within(targets).getByText('1 100 €')).toBeInTheDocument();
+    expect(targets).toHaveTextContent('Portfolio target · Mar 2026');
+    expect(within(targets).getByText('1 212 €')).toBeInTheDocument();
+    expect(targets).toHaveTextContent('latest EUNL multiplier (0.900×)');
 
-    const updatedData = calculateTargetWithFixedContribution(
-      events.map((event, index) => index === 2 ? { ...event, stocks_in_eur: '1210' } : event),
-      targetConfig
-    );
-    rerender(<MinRequiredContributionsChart title="Contributions" data={updatedData} config={targetConfig} />);
-    expect(targets).toHaveTextContent('Latest recorded month · March 2026');
-    expect(targets).toHaveTextContent('1 210 € for a 90 €/month minimum');
-    expect(targets).toHaveTextContent('Target met');
-    expect(targets).not.toHaveTextContent('Next month');
+    rerender(<MinRequiredContributionsChart title="Contributions" data={fullData} config={targetConfig} />);
+    expect(within(targets).getByText('1 090 €')).toBeInTheDocument();
+    expect(targets).toHaveTextContent('assumed EUNL multiplier of 1×');
   });
 
-  it('masks dates, balances, monthly minimums, and shortfalls in privacy mode', () => {
+  it('masks recorded and target dates and balances in privacy mode', () => {
     window.history.replaceState({}, '', '/?privacy=true');
     const data = calculateTargetWithFixedContribution(events, targetConfig);
     render(<MinRequiredContributionsChart title="Contributions" data={data} config={targetConfig} />);
 
-    const targets = screen.getByRole('region', { name: 'Raw savings targets' });
-    expect(targets).toHaveTextContent(`Latest recorded month · ${PRIVACY_DATE_MASK}`);
-    expect(targets).toHaveTextContent(`Next month · ${PRIVACY_DATE_MASK}`);
-    expect(targets).toHaveTextContent(`${PRIVACY_VALUE_MASK} € for a ${PRIVACY_VALUE_MASK} €/month minimum`);
-    expect(targets).toHaveTextContent(`Additional savings needed ${PRIVACY_VALUE_MASK} €`);
-    expect(targets).not.toHaveTextContent(/2026|1 120|1 210|90|20 €/);
+    const targets = screen.getByRole('region', { name: 'Portfolio balance and next month’s target' });
+    expect(targets).toHaveTextContent(`Recorded portfolio · ${PRIVACY_DATE_MASK}`);
+    expect(targets).toHaveTextContent(`Portfolio target · ${PRIVACY_DATE_MASK}`);
+    expect(within(targets).getAllByText(`${PRIVACY_VALUE_MASK} €`)).toHaveLength(2);
+    expect(targets).not.toHaveTextContent(/2026|1 100|1 090/);
   });
 });

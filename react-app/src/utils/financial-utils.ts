@@ -89,51 +89,43 @@ export function calculateRequiredMonthlyContributionForDates(
   ));
 }
 
-export function calculateRawSavingsTargets(
+export function calculateSavingsTargetSummary(
   data: ChartDataPoint[],
   config: Config,
-  monthlyReduction: number
+  latestEunlMultiplier?: number | null
 ) {
-  const recorded = data.filter((point): point is ChartDataPoint & { stocks_in_eur: number } => (
+  const latest = [...data].reverse().find((point): point is ChartDataPoint & { stocks_in_eur: number } => (
     typeof point.stocks_in_eur === 'number'
     && Number.isFinite(point.stocks_in_eur)
     && point.stocks_in_eur > 0
   ));
-  const latest = recorded[recorded.length - 1];
-  const goalDate = data[data.length - 1]?.investment_date;
+  if (!latest) return null;
+
+  const recorded = { date: latest.investment_date, balance: latest.stocks_in_eur };
+  const nextMonth = new Date(recorded.date.getFullYear(), recorded.date.getMonth() + 1, 1);
+  const goalDate = data[data.length - 1].investment_date;
   const goal = parseNumeric(config.investment_goal || APP_CONFIG.DEFAULTS.INVESTMENT_GOAL);
-  if (!latest || !goalDate || !Number.isFinite(goal) || goal <= 0) return [];
+  const monthlyMinimum = latest.minRequiredContributionAdjustedForEUNLTrend ?? latest.minRequiredContribution;
+  if (
+    !Number.isFinite(goal) || goal <= 0
+    || monthlyMinimum === undefined || !Number.isFinite(monthlyMinimum)
+    || monthsBetween(nextMonth, goalDate) <= 0
+  ) return { recorded, nextTarget: null };
 
-  const targetForMonth = (date: Date, previousMinimum: number | undefined) => {
-    if (previousMinimum === undefined || !Number.isFinite(previousMinimum) || previousMinimum <= 0) {
-      return null;
-    }
-
-    const rates = getMonthlyRatesBetween(date, goalDate, config);
-    if (rates.length === 0) return null;
-
-    const monthlyMinimum = Math.max(0, previousMinimum - monthlyReduction);
-    const { growthFactor, contributionFactor } = calculateGrowthAndContributionFactors(rates);
-    const balance = (goal - monthlyMinimum * contributionFactor) / growthFactor;
-    if (!Number.isFinite(balance)) return null;
-    return { date, monthlyMinimum, balance: Math.max(0, balance) };
-  };
-
-  const latestDate = latest.investment_date;
-  const previous = [...recorded].reverse().find((point) => (
-    monthsBetween(point.investment_date, latestDate) === 1
-  ));
-  const currentTarget = targetForMonth(latestDate, previous?.minRequiredContribution);
-  const nextMonth = new Date(latestDate.getFullYear(), latestDate.getMonth() + 1, 1);
-  const nextTarget = targetForMonth(nextMonth, latest.minRequiredContribution);
-
-  return [
-    currentTarget && {
-      ...currentTarget,
-      shortfall: Math.max(0, currentTarget.balance - latest.stocks_in_eur),
-    },
-    nextTarget && { ...nextTarget, shortfall: null },
-  ].filter((target) => target !== null);
+  const hasEunlMultiplier = typeof latestEunlMultiplier === 'number'
+    && Number.isFinite(latestEunlMultiplier)
+    && latestEunlMultiplier > 0;
+  const multiplier = hasEunlMultiplier ? latestEunlMultiplier : 1;
+  const { growthFactor, contributionFactor } = calculateGrowthAndContributionFactors(
+    getMonthlyRatesBetween(nextMonth, goalDate, config)
+  );
+  // Solve for the adjusted balance first, then convert it to the raw balance the user records.
+  const adjustedBalance = (goal - Math.max(0, monthlyMinimum) * contributionFactor) / growthFactor;
+  const balance = Math.max(0, adjustedBalance / multiplier);
+  const nextTarget = Number.isFinite(balance)
+    ? { date: nextMonth, balance, multiplier, hasEunlMultiplier }
+    : null;
+  return { recorded, nextTarget };
 }
 
 export function calculateGrowthFactorForDates(config: Config, start: Date, end: Date): number {

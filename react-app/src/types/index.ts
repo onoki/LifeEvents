@@ -143,6 +143,7 @@ export interface MinRequiredContributionsChartProps {
   data: ChartDataPoint[];
   fullData?: ChartDataPoint[];
   config: Config;
+  latestEunlMultiplier?: number | null;
 }
 
 export interface RecentEventsTableProps {

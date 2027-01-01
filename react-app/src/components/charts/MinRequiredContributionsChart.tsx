@@ -2,7 +2,7 @@ import React from 'react';
 import { Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area, ReferenceDot, ReferenceLine, Label } from 'recharts';
 import type { MinRequiredContributionsChartProps } from '../../types';
 import {
-  calculateRawSavingsTargets,
+  calculateSavingsTargetSummary,
   calculateRequiredMonthlyContributionForDatesRaw,
   formatCurrency,
   getAnnualGrowthRateForDate,
@@ -44,8 +44,6 @@ interface ScenarioResult {
   x: string;
   y: number;
 }
-
-const MONTHLY_MINIMUM_REDUCTION = 10;
 
 const CONTRIBUTION_SCENARIOS: ScenarioDefinition[] = [
   { id: 'monthly-minus-500', label: '-500 €/month vs planned', shortLabel: '-500', kind: 'monthly-delta', delta: -500, color: '#ef4444' },
@@ -93,7 +91,9 @@ const parseAnnualRate = (value: string | undefined, fallback: number): number =>
  * Minimum Required Contributions Chart Component
  * Displays the minimum required monthly contributions to reach investment goals
  */
-export function MinRequiredContributionsChart({ title, data, fullData, config }: MinRequiredContributionsChartProps): React.JSX.Element {
+export function MinRequiredContributionsChart({
+  title, data, fullData, config, latestEunlMultiplier
+}: MinRequiredContributionsChartProps): React.JSX.Element {
   const { isPrivacyMode } = usePrivacyMode();
   const fullDataSet = fullData && fullData.length > 0 ? fullData : data;
   const plannedContributionAmount = config.planned_monthly_contribution;
@@ -501,10 +501,12 @@ export function MinRequiredContributionsChart({ title, data, fullData, config }:
   const formatLatestContribution = React.useCallback((value: number) => (
     isPrivacyMode ? `${PRIVACY_VALUE_MASK} €` : formatCurrency(value)
   ), [isPrivacyMode]);
-  const rawSavingsTargets = React.useMemo(
-    () => calculateRawSavingsTargets(fullDataSet, config, MONTHLY_MINIMUM_REDUCTION),
-    [fullDataSet, config]
+  const savingsTargetSummary = React.useMemo(
+    () => calculateSavingsTargetSummary(fullDataSet, config, latestEunlMultiplier),
+    [fullDataSet, config, latestEunlMultiplier]
   );
+  const recordedSavings = savingsTargetSummary?.recorded;
+  const nextSavingsTarget = savingsTargetSummary?.nextTarget;
 
   return (
     <div className="bg-card border border-gray-600 rounded-lg p-2 sm:p-6">
@@ -731,41 +733,40 @@ export function MinRequiredContributionsChart({ title, data, fullData, config }:
           </div>
         </div>
       )}
-      {rawSavingsTargets.length > 0 && (
-        <section className="mt-3 border-t border-border pt-3 text-sm" aria-label="Raw savings targets">
-          <div className="font-medium">Raw savings needed for a lower monthly minimum</div>
-          <p className="text-xs text-muted-foreground">
-            Aim to reduce the previous month’s minimum by {formatCurrency(MONTHLY_MINIMUM_REDUCTION)}/month, down to zero.
-          </p>
-          <div className="mt-2 grid gap-2 sm:grid-cols-2 sm:gap-4">
-            {rawSavingsTargets.map(({ date, balance, monthlyMinimum, shortfall }) => {
-              const isNextMonth = shortfall === null;
-              const monthLabel = isPrivacyMode
+      {recordedSavings && (
+        <section
+          className="mt-3 grid gap-2 border-t border-border pt-3 text-sm sm:grid-cols-2 sm:gap-4"
+          aria-label="Portfolio balance and next month’s target"
+        >
+          <div>
+            <div className="text-xs text-muted-foreground">
+              Recorded portfolio · {isPrivacyMode
                 ? PRIVACY_DATE_MASK
-                : date.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
-
-              return (
-                <div key={isNextMonth ? 'next-month' : 'latest-month'}>
-                  <div className="text-xs text-muted-foreground">
-                    {isNextMonth ? 'Next month' : 'Latest recorded month'} · {monthLabel}
-                  </div>
-                  <div>
-                    <span className="font-semibold tabular-nums">{formatLatestContribution(Math.ceil(balance))}</span>
-                    {' for a '}
-                    <span className="tabular-nums">{formatLatestContribution(monthlyMinimum)}/month</span>
-                    {' minimum'}
-                  </div>
-                  {shortfall !== null && (
-                    <div className="text-xs text-muted-foreground">
-                      {shortfall > 0
-                        ? `Additional savings needed ${formatLatestContribution(Math.ceil(shortfall))}`
-                        : 'Target met'}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
+                : recordedSavings.date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
+            </div>
+            <div className="font-semibold tabular-nums">
+              {isPrivacyMode
+                ? formatLatestContribution(recordedSavings.balance)
+                : `${recordedSavings.balance.toLocaleString('en-US', { maximumFractionDigits: 2 }).replace(/,/g, ' ')} €`}
+            </div>
           </div>
+          {nextSavingsTarget && (
+            <div>
+              <div className="text-xs text-muted-foreground">
+                Portfolio target · {isPrivacyMode
+                  ? PRIVACY_DATE_MASK
+                  : nextSavingsTarget.date.toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })}
+              </div>
+              <div className="font-semibold tabular-nums">
+                {formatLatestContribution(Math.ceil(nextSavingsTarget.balance))}
+              </div>
+              <div className="text-xs text-muted-foreground">
+                Keeps the index-adjusted minimum steady using {nextSavingsTarget.hasEunlMultiplier
+                  ? `the latest EUNL multiplier (${nextSavingsTarget.multiplier.toFixed(3)}×)`
+                  : 'an assumed EUNL multiplier of 1×'}.
+              </div>
+            </div>
+          )}
         </section>
       )}
       {orderedScenarioResults.length > 0 && plannedUntilX && (

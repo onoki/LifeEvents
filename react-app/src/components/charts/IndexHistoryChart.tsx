@@ -4,6 +4,7 @@ import type { IndexHistoryChartProps, IndexDataPoint, TrendStats } from '../../t
 import { APP_CONFIG } from '../../config/app-config';
 import { ChartLegend } from './ChartLegend';
 import { getChartDateRange } from '../../utils/data-processing-utils';
+import { getLatestTrendPoint } from '../../utils/index-fetch-utils';
 import { usePrivacyMode } from '../../hooks/use-privacy-mode';
 import { PRIVACY_DATE_MASK } from '../../utils/privacy-utils';
 
@@ -176,26 +177,6 @@ const getSigmaPosition = (
 const formatSigmaDeviation = (deviation: number | null): string => {
   if (deviation === null || !Number.isFinite(deviation)) return 'N/A';
   return `${deviation >= 0 ? '+' : ''}${deviation.toFixed(2)} σ`;
-};
-
-const getLatestTrendPoint = (points: IndexDataPoint[]): IndexDataPoint | null => {
-  return points.reduce<IndexDataPoint | null>((latest, point) => {
-    const pointDate = new Date(point.date);
-    if (
-      Number.isNaN(pointDate.getTime())
-      || !isFiniteNumber(point.value)
-      || point.value <= 0
-      || !isFiniteNumber(point.trend)
-      || point.trend <= 0
-    ) {
-      return latest;
-    }
-
-    if (!latest || pointDate.getTime() > new Date(latest.date).getTime()) {
-      return point;
-    }
-    return latest;
-  }, null);
 };
 
 const buildSigmaRegimeSegments = (
