@@ -131,6 +131,7 @@ describe('MinRequiredContributionsChart portfolio balance and target', () => {
     investment_goal: '1300',
     annual_growth_rate_near_term: '0',
     annual_growth_rate_long_term: '0',
+    planned_monthly_contribution: '250',
   };
   const events = [
     { investment_date: new Date(2026, 0, 1), stocks_in_eur: '1000', eunl_rate_to_trend: '0.9' },
@@ -159,11 +160,12 @@ describe('MinRequiredContributionsChart portfolio balance and target', () => {
     expect(targets).toHaveTextContent('Recorded portfolio · 1 Feb 2026');
     expect(within(targets).getByText('1 100 €')).toBeInTheDocument();
     expect(targets).toHaveTextContent('Portfolio target · Mar 2026');
-    expect(within(targets).getByText('1 212 €')).toBeInTheDocument();
+    expect(within(targets).getByText('1 256 €')).toBeInTheDocument();
+    expect(targets).toHaveTextContent('Matches next month’s Expected estimate');
     expect(targets).toHaveTextContent('latest EUNL multiplier (0.900×)');
 
     rerender(<MinRequiredContributionsChart title="Contributions" data={fullData} config={targetConfig} />);
-    expect(within(targets).getByText('1 090 €')).toBeInTheDocument();
+    expect(within(targets).getByText('1 130 €')).toBeInTheDocument();
     expect(targets).toHaveTextContent('assumed EUNL multiplier of 1×');
   });
 
@@ -176,6 +178,6 @@ describe('MinRequiredContributionsChart portfolio balance and target', () => {
     expect(targets).toHaveTextContent(`Recorded portfolio · ${PRIVACY_DATE_MASK}`);
     expect(targets).toHaveTextContent(`Portfolio target · ${PRIVACY_DATE_MASK}`);
     expect(within(targets).getAllByText(`${PRIVACY_VALUE_MASK} €`)).toHaveLength(2);
-    expect(targets).not.toHaveTextContent(/2026|1 100|1 090/);
+    expect(targets).not.toHaveTextContent(/2026|1 100|1 130/);
   });
 });

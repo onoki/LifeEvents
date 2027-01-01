@@ -761,7 +761,7 @@ export function MinRequiredContributionsChart({
                 {formatLatestContribution(Math.ceil(nextSavingsTarget.balance))}
               </div>
               <div className="text-xs text-muted-foreground">
-                Keeps the index-adjusted minimum steady using {nextSavingsTarget.hasEunlMultiplier
+                Matches next month’s Expected estimate using {nextSavingsTarget.hasEunlMultiplier
                   ? `the latest EUNL multiplier (${nextSavingsTarget.multiplier.toFixed(3)}×)`
                   : 'an assumed EUNL multiplier of 1×'}.
               </div>

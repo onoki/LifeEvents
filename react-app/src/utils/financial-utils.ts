@@ -105,10 +105,11 @@ export function calculateSavingsTargetSummary(
   const nextMonth = new Date(recorded.date.getFullYear(), recorded.date.getMonth() + 1, 1);
   const goalDate = data[data.length - 1].investment_date;
   const goal = parseNumeric(config.investment_goal || APP_CONFIG.DEFAULTS.INVESTMENT_GOAL);
-  const monthlyMinimum = latest.minRequiredContributionAdjustedForEUNLTrend ?? latest.minRequiredContribution;
+  const nextProjection = data.find((point) => monthsBetween(nextMonth, point.investment_date) === 0);
+  const monthlyMinimum = nextProjection?.expectedMinRequiredContribution;
   if (
     !Number.isFinite(goal) || goal <= 0
-    || monthlyMinimum === undefined || !Number.isFinite(monthlyMinimum)
+    || typeof monthlyMinimum !== 'number' || !Number.isFinite(monthlyMinimum)
     || monthsBetween(nextMonth, goalDate) <= 0
   ) return { recorded, nextTarget: null };
 
@@ -119,8 +120,8 @@ export function calculateSavingsTargetSummary(
   const { growthFactor, contributionFactor } = calculateGrowthAndContributionFactors(
     getMonthlyRatesBetween(nextMonth, goalDate, config)
   );
-  // Solve for the adjusted balance first, then convert it to the raw balance the user records.
-  const adjustedBalance = (goal - Math.max(0, monthlyMinimum) * contributionFactor) / growthFactor;
+  // Solve for the adjusted balance that yields the cyan series' monthly contribution.
+  const adjustedBalance = (goal - monthlyMinimum * contributionFactor) / growthFactor;
   const balance = Math.max(0, adjustedBalance / multiplier);
   const nextTarget = Number.isFinite(balance)
     ? { date: nextMonth, balance, multiplier, hasEunlMultiplier }
